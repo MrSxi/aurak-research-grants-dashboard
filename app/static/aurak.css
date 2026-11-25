@@ -175,7 +175,7 @@ img { max-width: 100%; }
 .event p { margin: 0 0 14px; }
 
 /* ---------- Page header for inner pages ---------- */
-.page-head { padding: 40px 0 8px; }
+.page-head { padding-top: 40px; padding-bottom: 8px; }  /* keep the container's side padding */
 .page-head h1 { margin-bottom: 6px; }
 .crumbs { font-size: .9rem; color: var(--dark-gray); margin-bottom: 8px; }
 .crumbs a { color: var(--dark-gray); }
@@ -244,9 +244,9 @@ dl.facts dd { margin: 0; }
 .match { border: 1px solid var(--rule); border-radius: var(--card-radius); padding: 16px 18px; background: var(--white); }
 .match + .match { margin-top: 12px; }
 .match .top { display: flex; gap: 14px; align-items: center; }
-.match .scorebox { flex: none; width: 66px; height: 66px; border-radius: 6px; background: var(--primary); color: var(--white); display: grid; place-items: center; text-align: center; line-height: 1; }
+.match .scorebox { flex: none; width: 76px; height: 72px; padding: 4px; border-radius: 6px; background: var(--primary); color: var(--white); display: grid; place-items: center; text-align: center; line-height: 1; }
 .match .scorebox strong { font-family: var(--font-head); font-size: 1.8rem; display: block; }
-.match .scorebox small { font-size: .62rem; text-transform: uppercase; letter-spacing: .4px; }
+.match .scorebox small { display: block; font-size: .58rem; text-transform: uppercase; letter-spacing: .2px; line-height: 1.15; margin-top: 3px; }
 .match .scorebox.possible { background: #6b6b6b; }
 .match .who a { font-family: var(--font-head); font-weight: 700; font-size: 1.25rem; color: var(--heading); }
 .match .who .muted { font-size: .88rem; }
@@ -371,3 +371,32 @@ textarea { min-height: 110px; resize: vertical; }
 .export-bar .btn.sm { padding: 6px 12px; font-size: .85rem; gap: 6px; }
 .export-card h3 { margin-bottom: 6px; }
 .export-card .export-bar { margin: 14px 0 0; }
+/* Internal (AURAK) and external (partner university) match groups */
+.match-group { display: flex; align-items: center; gap: 12px; margin: 30px 0 4px; padding: 10px 14px; border-radius: var(--card-radius); background: var(--light-gray); border-left: 5px solid var(--primary); }
+.match-group b { display: block; font-family: var(--font-head); font-size: 1.25rem; color: var(--heading); line-height: 1.2; }
+.match-group span:not(.mg-tag) { font-size: .88rem; color: var(--dark-gray); }
+.match-group .mg-tag { flex: none; font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; background: var(--primary); color: #fff; }
+.match-group.external { border-left-color: #333; }
+.match-group.external .mg-tag { background: #333; }
+.match .org, .org { font-size: .88rem; color: #333; margin-top: 2px; }
+.match .org i, .org i { color: var(--secondary); margin-right: 3px; }
+
+/* Partner universities */
+.grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+.uni-card { display: flex; flex-direction: column; gap: 10px; color: inherit; border-top: 4px solid #333; }
+.uni-card:hover { text-decoration: none; color: inherit; border-color: var(--secondary); }
+.uni-head { display: flex; gap: 12px; align-items: center; }
+.uni-mark { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--light-gray); display: inline-flex; align-items: center; justify-content: center; color: var(--primary); font-size: 1.25rem; }
+.uni-nums { display: flex; gap: 16px; font-size: .92rem; color: var(--dark-gray); }
+.uni-nums b { color: var(--heading); }
+@media (max-width: 900px) { .grid-4 { grid-template-columns: repeat(2, 1fr); } }
+/* Spacing fixes: cards in grids line up, long text wraps inside its box */
+.grid-2 > .card, .grid-3 > .card, .grid-4 > .card, .grid-2 > .stat, .grid-3 > .stat, .grid-4 > .stat { margin-top: 0; }
+.card, .match, .note, .grant-card, .person-card, dl.facts dd, .who, .stat { overflow-wrap: break-word; min-width: 0; }
+.person-card > div, .match .who { min-width: 0; }
+.evidence .badge, .who .badge { white-space: normal; text-align: left; }
+.match-group b { font-size: 1.15rem; }
+.match-group > div { min-width: 0; }
+.uni-card .small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.uni-card h4 { line-height: 1.2; }
+.stat strong { overflow-wrap: anywhere; }

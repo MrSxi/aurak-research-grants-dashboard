@@ -14,11 +14,13 @@ from collections import defaultdict
 from datetime import datetime
 
 import numpy as np
-from sqlalchemy import delete, false, select, true
+from sqlalchemy import delete, false, insert, select, true
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import config
-from app.models import Award, Embedding, Faculty, Grant, Interest, Match, Project, Publication, Student
+from app.models import (Award, Embedding, Faculty, Grant, Interest, Match, PartnerFaculty, PartnerProject,
+                        PartnerPublication, PartnerUniversity, Project, Publication, Student)
 from app.util import norm_text, sha
 
 log = logging.getLogger("matching")
@@ -75,6 +77,8 @@ def grant_text(g: Grant) -> str:
 
 
 class Engine:
+    kind = "internal"  # AURAK faculty and students
+
     def __init__(self):
         self._model = None
         self._lock = threading.RLock()
@@ -87,6 +91,7 @@ class Engine:
         self.item_extra: list[dict] = []
         self.grant_ids: list[int] = []
         self.grant_vecs = np.zeros((0, 384), dtype=np.float32)
+        self.person_index: dict = {}
         self.ready = False
 
     # ---------- embeddings ----------
@@ -108,7 +113,7 @@ class Engine:
             for e in db.scalars(select(Embedding).where(Embedding.text_hash.in_(uniq[i:i + 500]))):
                 cached[e.text_hash] = np.frombuffer(e.vector, dtype=np.float32)
         missing = {k: t for k, t in zip(keys, texts) if k not in cached}
-        if missing:
+        if missing and len(missing) <= 2000:
             log.info("Embedding %d new texts", len(missing))
             vecs = self.model.encode(list(missing.values()), batch_size=64, normalize_embeddings=True,
                                      show_progress_bar=False).astype(np.float32)
@@ -116,6 +121,27 @@ class Engine:
                 cached[k] = v
                 db.merge(Embedding(text_hash=k, model=config.EMBEDDING_MODEL, vector=v.tobytes()))
             db.commit()
+        elif missing:
+            # large first-time loads (partner universities): encode and store in chunks, so progress is saved
+            todo = list(missing.items())
+            log.info("Embedding %d new texts in chunks", len(todo))
+            for start in range(0, len(todo), 2048):
+                part = todo[start:start + 2048]
+                vecs = self.model.encode([t for _, t in part], batch_size=64, normalize_embeddings=True,
+                                         show_progress_bar=False).astype(np.float32)
+                rows = []
+                for (k, _), v in zip(part, vecs):
+                    cached[k] = v
+                    rows.append({"text_hash": k, "model": config.EMBEDDING_MODEL, "vector": v.tobytes()})
+                try:
+                    db.execute(insert(Embedding), rows)
+                    db.commit()
+                except IntegrityError:  # another process stored some of them meanwhile
+                    db.rollback()
+                    for r in rows:
+                        db.merge(Embedding(**r))
+                    db.commit()
+                log.info("Embedded %d / %d", min(start + 2048, len(todo)), len(todo))
         return np.stack([cached[k] for k in keys])
 
     def embed_one(self, db: Session, text: str) -> np.ndarray:
@@ -191,12 +217,18 @@ class Engine:
 
         vecs = self.embed(db, [t for _, _, t, _, _ in items])
         order = sorted(range(len(items)), key=lambda i: (items[i][0], COMP_KEYS.index(items[i][1])))
+        self._set_index(people, meta,
+                        vecs[order] if len(order) else np.zeros((0, 384), dtype=np.float32),
+                        np.array([items[i][0] for i in order], dtype=np.int32),
+                        np.array([COMP_KEYS.index(items[i][1]) for i in order], dtype=np.int8),
+                        [items[i][3] for i in order], [items[i][4] for i in order])
+
+    def _set_index(self, people, meta, vecs, item_person, item_comp, labels, extras):
+        """Install a people index (items sorted by person, then component)."""
         self.people, self.people_meta = people, meta
-        self.item_vecs = vecs[order] if len(order) else np.zeros((0, 384), dtype=np.float32)
-        self.item_person = np.array([items[i][0] for i in order], dtype=np.int32)
-        self.item_comp = np.array([COMP_KEYS.index(items[i][1]) for i in order], dtype=np.int8)
-        self.item_label = [items[i][3] for i in order]
-        self.item_extra = [items[i][4] for i in order]
+        self.person_index = {p: i for i, p in enumerate(people)}
+        self.item_vecs, self.item_person, self.item_comp = vecs, item_person, item_comp
+        self.item_label, self.item_extra = labels, extras
         self.phrase_index = defaultdict(list)
         for pos, ex in enumerate(self.item_extra):
             ph = ex.get("phrase")
@@ -208,7 +240,19 @@ class Engine:
         self.group_person = self.item_person[self.group_starts] if len(keys) else np.zeros(0, int)
         self.group_comp = self.item_comp[self.group_starts] if len(keys) else np.zeros(0, int)
         self.group_ends = np.r_[self.group_starts[1:], len(keys)] if len(keys) else np.zeros(0, int)
-        log.info("Index: %d people, %d evidence items", len(people), len(items))
+        log.info("%s index: %d people, %d evidence items", self.kind, len(people), len(item_person))
+
+    def person_range(self, pi: int) -> tuple[int, int]:
+        """A person's items are contiguous: [start, end)."""
+        return (int(np.searchsorted(self.item_person, pi, "left")),
+                int(np.searchsorted(self.item_person, pi, "right")))
+
+    def match_types(self):
+        return (("faculty", config.MATCH_TOP_FACULTY), ("student", config.MATCH_TOP_STUDENTS))
+
+    def _order(self, final: np.ndarray, comp: np.ndarray) -> np.ndarray:
+        """People indices, best match first."""
+        return np.argsort(-final)
 
     def _build_grants(self, db: Session):
         grants = list(db.scalars(select(Grant).where(Grant.hidden == false()).order_by(Grant.id)))
@@ -257,18 +301,20 @@ class Engine:
             return np.where(den > 0, num / den, 0.0)
 
     def evidence(self, sims_row: np.ndarray, person_idx: int, comp_row: np.ndarray, funder: str | None = None,
-                 exact: set | None = None) -> dict:
-        idx = np.flatnonzero(self.item_person == person_idx)
+                 exact: set | None = None, offset: int = 0) -> dict:
+        """sims_row holds similarities for items [offset, offset + len): the whole index, or one person's slice."""
+        s, e = self.person_range(person_idx)
+        idx = np.arange(s, e)
         ev = {}
         for ci, ck in enumerate(COMP_KEYS):
             ids = idx[self.item_comp[idx] == ci]
             if not len(ids):
                 continue
-            ranked = ids[np.argsort(-sims_row[ids])][:3]
-            hits = [{"label": self.item_label[i], "similarity": round(float(sims_row[i]), 3),
+            ranked = ids[np.argsort(-sims_row[ids - offset])][:3]
+            hits = [{"label": self.item_label[i], "similarity": round(float(sims_row[i - offset]), 3),
                      **({"exact": True} if exact and i in exact else {}),
                      **{k: v for k, v in self.item_extra[i].items() if k in ("url", "pub_id", "kind")}}
-                    for i in ranked if sims_row[i] >= config.EVIDENCE_MIN]
+                    for i in ranked if sims_row[i - offset] >= config.EVIDENCE_MIN]
             ev[ck] = {"score": None if np.isnan(comp_row[ci]) else round(float(comp_row[ci]), 3), "items": hits}
         if funder:
             same = [self.item_label[i] for i in idx
@@ -292,7 +338,7 @@ class Engine:
         results = []
         for qi in range(sims.shape[0]):
             row = []
-            for pi in np.argsort(-final[qi]):
+            for pi in self._order(final[qi], comp[qi]):
                 score = float(final[qi, pi])
                 if score < config.MATCH_MIN:
                     break
@@ -320,15 +366,17 @@ class Engine:
                 exact = self._lexical(sims, [self.grant_ngrams[gidx[g]] for g in chunk])
                 comp = self._component_scores(sims)
                 final = self._final(comp)
-                q = delete(Match).where(Match.grant_id.in_(chunk))
+                # each engine replaces only its own people's matches (internal: faculty/students, external: partners)
+                own = [t for t, _ in self.match_types()]
+                q = delete(Match).where(Match.grant_id.in_(chunk), Match.person_type.in_(own))
                 if person_type:
                     q = q.where(Match.person_type == person_type)
                 db.execute(q)
                 for qi, gid in enumerate(chunk):
-                    for ptype, top_n in (("faculty", config.MATCH_TOP_FACULTY), ("student", config.MATCH_TOP_STUDENTS)):
+                    for ptype, top_n in self.match_types():
                         if person_type and ptype != person_type:
                             continue
-                        cand = [pi for pi in np.argsort(-final[qi]) if self.people[pi][0] == ptype
+                        cand = [pi for pi in self._order(final[qi], comp[qi]) if self.people[pi][0] == ptype
                                 and final[qi, pi] >= config.MATCH_MIN][:top_n]
                         for rank, pi in enumerate(cand, 1):
                             ev = self.evidence(sims[qi], pi, comp[qi, pi], funders.get(gid), exact[qi])
@@ -343,25 +391,67 @@ class Engine:
         """Reverse matching: grants that fit one person, with evidence. Computed on the fly."""
         if not self.ready:
             self.rebuild(db)
-        try:
-            pi = self.people.index((ptype, pid))
-        except ValueError:
+        pi = self.person_index.get((ptype, pid))
+        if pi is None:
             return []
-        mask = self.item_person == pi
-        if not mask.any() or not len(self.grant_vecs):
+        s, e = self.person_range(pi)
+        if s == e or not len(self.grant_vecs):
             return []
-        sims = self.grant_vecs @ self.item_vecs.T  # (grants, items) — fine at this scale
-        exact = self._lexical(sims, self.grant_ngrams)
-        comp = self._component_scores(np.where(mask[None, :], sims, -1.0).astype(np.float32))[:, pi, :]
+        # only this person's items: (grants, items of the person)
+        sims = (self.grant_vecs @ self.item_vecs[s:e].T).astype(np.float32)
+        phrases = [(pos, self.item_extra[pos]["phrase"]) for pos in range(s, e)
+                   if self.item_extra[pos].get("phrase") and lexical_ok(self.item_extra[pos]["phrase"])]
+        exact = [set() for _ in self.grant_ids]
+        for gi, grams in enumerate(self.grant_ngrams):
+            for pos, ph in phrases:
+                if ph in grams:
+                    sims[gi, pos - s] = max(sims[gi, pos - s], LEX_SCORE)
+                    exact[gi].add(pos)
+        comps = self.item_comp[s:e]
+        comp = np.full((len(self.grant_ids), len(COMP_KEYS)), np.nan, dtype=np.float32)
+        pub = COMP_KEYS.index("publications")
+        for ci in range(len(COMP_KEYS)):
+            cols = np.flatnonzero(comps == ci)
+            if not len(cols):
+                continue
+            block = sims[:, cols]
+            if ci == pub:
+                k = min(3, len(cols))
+                comp[:, ci] = (-np.partition(-block, k - 1, axis=1)[:, :k]).mean(axis=1)
+            else:
+                comp[:, ci] = block.max(axis=1)
         final = self._final(comp)
         order = np.argsort(-final)
         out = []
         for gi in order:
             if final[gi] < config.MATCH_MIN or len(out) >= limit * 3:
                 break
-            ev = self.evidence(sims[gi], pi, comp[gi], exact=exact[gi])
+            ev = self.evidence(sims[gi], pi, comp[gi], exact=exact[gi], offset=s)
             out.append((self.grant_ids[gi], float(final[gi]), ev))
         return out
+
+    def rank_text(self, db: Session, text: str, top: int = 10, ptype: str | None = None):
+        """Like score_text, with each person's evidence: [(person_key, score, evidence)]."""
+        if not self.ready or not len(self.item_vecs):
+            return []
+        q = self.embed_one(db, text)[None, :]
+        sims = (q @ self.item_vecs.T).astype(np.float32)
+        exact = self._lexical(sims, [ngrams(text)])[0]
+        comp = self._component_scores(sims)
+        final = self._final(comp)[0]
+        out = []
+        for pi in self._order(final, comp[0]):
+            if final[pi] < config.MATCH_MIN or len(out) >= top:
+                break
+            if ptype and self.people[pi][0] != ptype:
+                continue
+            out.append((self.people[pi], float(final[pi]), self.evidence(sims[0], pi, comp[0, pi], exact=exact)))
+        return out
+
+    def rebuild_grants(self, db: Session):
+        """Refresh only the grant vectors (after grants were added, edited or hidden)."""
+        with self._lock:
+            self._build_grants(db)
 
     def search_grants(self, db: Session, text: str, limit: int = 8):
         if not self.ready or not len(self.grant_vecs):
@@ -391,12 +481,135 @@ class Engine:
         return vecs / np.maximum(norms, 1e-6)
 
 
+class PartnerEngine(Engine):
+    """External matches: staff of AURAK's partner universities, scored exactly like AURAK people.
+
+    Evidence per person: stated research interests, OpenAlex topics, keywords, the most recent publications
+    (config.PARTNER_PUBS_PER_PERSON) and past grants/projects. The built index is cached on disk
+    (data/partner_index.*) and reused while the partner data is unchanged.
+    """
+    kind = "external"
+    CACHE_VERSION = 1
+
+    def match_types(self):
+        return (("partner", config.MATCH_TOP_PARTNERS),)
+
+    def _order(self, final: np.ndarray, comp: np.ndarray) -> np.ndarray:
+        """Same scores; exact ties (common when a profile has a single interest phrase printed in the text) go to
+        the person with more matching evidence across components."""
+        breadth = np.nan_to_num(comp, nan=0.0).sum(axis=-1)
+        return np.lexsort((-breadth, -np.round(final, 4)))
+
+    def _signature(self, db: Session) -> str:
+        from sqlalchemy import func
+        parts = [db.scalar(select(func.count()).select_from(PartnerFaculty).where(PartnerFaculty.visible == true())),
+                 db.scalar(select(func.count()).select_from(PartnerPublication)),
+                 db.scalar(select(func.count()).select_from(PartnerProject)),
+                 db.scalar(select(func.max(PartnerUniversity.imported_at))),
+                 config.EMBEDDING_MODEL, config.PARTNER_PUBS_PER_PERSON, self.CACHE_VERSION]
+        return sha("|".join(str(p) for p in parts))
+
+    def _cache_paths(self):
+        return config.DATA_DIR / "partner_index.npz", config.DATA_DIR / "partner_index.json"
+
+    def _load_cache(self, signature: str) -> bool:
+        import json
+        npz, meta_p = self._cache_paths()
+        try:
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+            if meta.get("signature") != signature:
+                return False
+            arr = np.load(npz)
+            people = [tuple(p) for p in meta["people"]]
+            self._set_index(people, {tuple(p): m for p, m in zip(meta["people"], meta["people_meta"])},
+                            arr["vecs"], arr["person"], arr["comp"], meta["labels"], meta["extras"])
+            return True
+        except (OSError, ValueError, KeyError):
+            return False
+
+    def _save_cache(self, signature: str):
+        import json
+        npz, meta_p = self._cache_paths()
+        np.savez(npz, vecs=self.item_vecs, person=self.item_person, comp=self.item_comp)
+        meta_p.write_text(json.dumps({"signature": signature, "people": [list(p) for p in self.people],
+                                      "people_meta": [self.people_meta[p] for p in self.people],
+                                      "labels": self.item_label, "extras": self.item_extra}), encoding="utf-8")
+
+    def _build_people(self, db: Session):
+        signature = self._signature(db)
+        if self._load_cache(signature):
+            log.info("external index: loaded %d people from cache", len(self.people))
+            return
+        unis = {u.key: u for u in db.scalars(select(PartnerUniversity))}
+        pubs = defaultdict(list)
+        q = select(PartnerPublication.faculty_id, PartnerPublication.id, PartnerPublication.title,
+                   PartnerPublication.abstract, PartnerPublication.year, PartnerPublication.url,
+                   PartnerPublication.doi)
+        for row in db.execute(q):
+            pubs[row.faculty_id].append(row)
+        projects = defaultdict(list)
+        for p in db.scalars(select(PartnerProject)):
+            projects[p.faculty_id].append(p)
+
+        items, people, meta = [], [], {}
+        visible_unis = {k for k, u in unis.items() if u.visible}
+        for f in db.scalars(select(PartnerFaculty).where(PartnerFaculty.visible == true()).order_by(PartnerFaculty.id)):
+            if f.partner_key not in visible_unis:
+                continue
+            mine = []
+            seen = set()
+            for t in f.research_interests or []:
+                for frag in split_phrases(t):
+                    n = norm_text(frag)
+                    if n and n not in seen:
+                        seen.add(n)
+                        mine.append(("interests", frag, frag, {"phrase": n}))
+            for t in (f.openalex_topics or [])[:15]:
+                mine.append(("topics", t, t, {"phrase": norm_text(t)}))
+            for raw in (f.research_keywords or [])[:25]:
+                for k in split_phrases(raw):
+                    n = norm_text(k)
+                    if n and n not in seen:
+                        seen.add(n)
+                        mine.append(("keywords", k, k, {"phrase": n}))
+            recent = sorted(pubs.get(f.id, []), key=lambda r: (-(r.year or 0), r.id))[:config.PARTNER_PUBS_PER_PERSON]
+            for r in recent:
+                text = r.title + (". " + r.abstract[:500] if r.abstract else "")
+                url = r.url or (f"https://doi.org/{r.doi}" if r.doi else None)
+                mine.append(("publications", text, r.title + (f" ({r.year})" if r.year else ""),
+                             {"pub_id": r.id, "url": url}))
+            for p in projects.get(f.id, [])[:15]:
+                text = f"{p.title}. {p.funder or ''}. {(p.description or '')[:300]}"
+                label = (f"{p.title}" + (f" — {p.funder}" if p.funder else "")) if p.kind == "grant" else f"Project: {p.title}"
+                mine.append(("past_grants", text, label, {"funder": p.funder, "kind": p.kind}))
+            if not mine:
+                continue  # nothing to match on (no interests, keywords, topics, papers or projects published)
+            people.append(("partner", f.id))
+            u = unis.get(f.partner_key)
+            meta[("partner", f.id)] = {"name": f.full_name, "school": f.school, "department": f.department,
+                                       "partner_key": f.partner_key, "university": u.name if u else f.partner_key,
+                                       "country": u.country if u else None}
+            idx = len(people) - 1
+            items += [(idx, c, t, lbl, ex) for c, t, lbl, ex in mine]
+
+        vecs = self.embed(db, [t for _, _, t, _, _ in items])
+        order = sorted(range(len(items)), key=lambda i: (items[i][0], COMP_KEYS.index(items[i][1])))
+        self._set_index(people, meta,
+                        vecs[order] if len(order) else np.zeros((0, 384), dtype=np.float32),
+                        np.array([items[i][0] for i in order], dtype=np.int32),
+                        np.array([COMP_KEYS.index(items[i][1]) for i in order], dtype=np.int8),
+                        [items[i][3] for i in order], [items[i][4] for i in order])
+        if people:
+            self._save_cache(signature)
+
+
 def _same_funder(a: str, b: str) -> bool:
     a, b = set(norm_text(a).split()) - {"the", "for", "of", "and"}, set(norm_text(b).split()) - {"the", "for", "of", "and"}
     return bool(a and b) and len(a & b) / min(len(a), len(b)) >= 0.6
 
 
-engine = Engine()
+engine = Engine()                  # internal matches: AURAK faculty and students
+partner_engine = PartnerEngine()   # external matches: partner-university staff
 
 
 def label(score: float) -> str:

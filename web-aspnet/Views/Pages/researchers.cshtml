@@ -14,6 +14,7 @@
 <div class="container">
   @if (!M.ranked.IsNone)
   {
+    <div class="match-group internal"><span class="mg-tag">Internal</span><div><b>AURAK researchers</b><span>Faculty and students at AURAK</span></div></div>
     <p class="muted">Faculty first, then students. Match scores rank research similarity. They do not mean a person is available or willing to collaborate.</p>
     var ranked = ((J)M.ranked).ToList();
     var ordered = ranked.Where(r => r[0] == "faculty").Concat(ranked.Where(r => r[0] == "student")).ToList();
@@ -29,6 +30,24 @@
           <div class="who"><a href="/@(ptype == "faculty" ? "faculty" : "students")/@pid">@(p.Truthy ? p["full_name"] : pid)</a>
             <div class="muted">@(ptype == "faculty" ? "Faculty" : (p.Truthy && p["source"] == "signup" && p["access_status"] == "approved" ? "Research Assistant" : "Student"))@if (p.Truthy && p["school"].Truthy) {<text> · @p["school"]</text>}@if (ptype == "faculty" && p.Truthy && p["department"].Truthy) {<text> · @p["department"]</text>}</div>
             @if (ptype == "faculty" && interests.Get(pid)) {<div class="small">@Truncate(Join(interests[pid].Slice(0, 5), " · "), 200)</div>}
+          </div>
+        </div>
+      </div>
+    }
+    <div class="match-group external"><span class="mg-tag">External</span><div><b>Partner-university researchers</b><span>The best matches across all of AURAK's partner universities</span></div></div>
+    var extRanked = ((J)M.ext_ranked).ToList();
+    if (extRanked.Count == 0) {<div class="note">Nobody at the partner universities works closely on this topic.</div>}
+    foreach (var r in extRanked)
+    {
+      var pid = r[0]; var score = r[1]; J p = ((J)M.ext_people).Get(pid);
+      <div class="match">
+        <div class="top">
+          @await Html.PartialAsync("_Avatar", new Args(p, "sm"))
+          <div class="scorebox @(score.Num >= Config["MATCH_STRONG"].Num ? "" : "possible")"><div><strong>@Score(score)</strong><small>match score</small></div></div>
+          <div class="who"><a href="/partners/people/@pid">@p["full_name"]</a>
+            <div class="muted">@Truncate(p["title"].Or("Staff"), 80)@if (p["department"].Truthy) {<text> · @p["department"]</text>}</div>
+            <div class="org"><i class="fas fa-university"></i> @(((J)M.ext_orgs).Get(pid))</div>
+            @if (p["research_interests"].Truthy || p["research_keywords"].Truthy) {<div class="small">@Truncate(Join((p["research_interests"].Truthy ? p["research_interests"] : p["research_keywords"]).Slice(0, 5), " · "), 200)</div>}
           </div>
         </div>
       </div>

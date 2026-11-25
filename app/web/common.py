@@ -20,15 +20,15 @@ templates = Jinja2Templates(directory=str(ROOT / "app" / "templates"))
 NAV = {
     None: [("/login", "Log in"), ("/signup", "Student sign up")],
     # Notifications / Approvals live only in the gold quick-action bar (with the unread count), not in this menu.
-    "student": [("/", "Dashboard"), ("/grants", "Grants"), ("/researchers", "Researchers"),
+    "student": [("/", "Dashboard"), ("/grants", "Grants"), ("/researchers", "Researchers"), ("/partners", "Partners"),
                 ("/me", "My Interests & Publications"), ("/clusters", "Research Clusters"), ("/chat", "Assistant")],
     "student_pending": [("/me", "My Profile")],  # dashboard access not approved yet
     "faculty": [("/", "Dashboard"), ("/grants", "Grants"),
-                ("/me", "My Profile"), ("/researchers", "Researchers"), ("/clusters", "Research Clusters"),
-                ("/chat", "Assistant")],
+                ("/me", "My Profile"), ("/researchers", "Researchers"), ("/partners", "Partners"),
+                ("/clusters", "Research Clusters"), ("/chat", "Assistant")],
     "admin": [("/admin", "Overview"), ("/admin/grants", "Grants"),
               ("/admin/publications/new", "Add Publication"), ("/admin/sources", "Source Health"),
-              ("/admin/db", "Database"), ("/grants", "Browse"), ("/chat", "Assistant")],
+              ("/admin/db", "Database"), ("/grants", "Browse"), ("/partners", "Partners"), ("/chat", "Assistant")],
 }
 
 
@@ -102,4 +102,5 @@ templates.env.filters.update(
 )
 templates.env.globals.update(COMPONENTS={k: v[0] for k, v in COMPONENTS.items()}, config=config, today=date.today,
                              CLUSTER_IMAGES=images.CLUSTER_IMAGES, PAGE_IMAGES=images.PAGE_IMAGES,
-                             grant_image=images.grant_image, image_allowed=images.image_allowed)
+                             grant_image=images.grant_image, image_allowed=images.image_allowed, media=images.media,
+                             LOGO=images.LOGO)

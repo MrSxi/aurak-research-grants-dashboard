@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.auth import require
 from app.db import get_db
-from app.models import (Award, Faculty, Grant, GrantSource, IngestionRun, Interest, Match, Notification, Project,
-                        Publication, Student)
+from app.models import (Award, Faculty, Grant, GrantSource, IngestionRun, Interest, Match, Notification,
+                        PartnerFaculty, PartnerProject, PartnerPublication, PartnerUniversity, Project, Publication,
+                        Student)
 from app.services import clusters as cluster_service
 from app.services.exports import Report, respond
 from app.services.grants import filter_grants, source_names
@@ -53,7 +54,14 @@ def names(db: Session, keys) -> dict:
     out = {("faculty", f.id): f for f in db.scalars(select(Faculty).where(Faculty.id.in_(fac)))} if fac else {}
     if stu:
         out.update({("student", str(s.id)): s for s in db.scalars(select(Student).where(Student.id.in_(stu)))})
+    par = [pid for t, pid in keys if t == "partner"]
+    for i in range(0, len(par), 500):
+        out.update({("partner", p.id): p for p in db.scalars(select(PartnerFaculty).where(PartnerFaculty.id.in_(par[i:i + 500])))})
     return out
+
+
+def uni_names(db: Session) -> dict:
+    return {u.key: u for u in db.scalars(select(PartnerUniversity).where(PartnerUniversity.visible == true()))}
 
 
 def grant_cluster_names(db: Session, gid: int) -> str:
@@ -77,8 +85,14 @@ def export_grants(fmt: str, request: Request, db: Session = Depends(get_db)):
         ms = list(db.scalars(select(Match).where(Match.grant_id.in_(ids), Match.rank <= 3)
                             .order_by(Match.grant_id, Match.person_type, Match.rank)))
         people = names(db, {(m.person_type, m.person_id) for m in ms})
+        unis = uni_names(db)
         for m in ms:
             p = people.get((m.person_type, m.person_id))
+            if m.person_type == "partner":
+                if p is None or p.partner_key not in unis:
+                    continue
+                top[(m.grant_id, m.person_type)].append(f"{p.full_name}, {unis[p.partner_key].name} ({score(m.score)})")
+                continue
             top[(m.grant_id, m.person_type)].append(f"{p.full_name if p else m.person_id} ({score(m.score)})")
     srcs = source_names(db)
     table = []
@@ -86,15 +100,18 @@ def export_grants(fmt: str, request: Request, db: Session = Depends(get_db)):
         table.append([g.title, g.funder or "", g.type.capitalize(), "UAE" if g.scope == "UAE" else "International",
                       g.emirate or g.country or "", g.status.capitalize() if g.status != "unknown" else "Status not published",
                       g.deadline, amount(g), "; ".join(top[(g.id, "faculty")]), "; ".join(top[(g.id, "student")]),
+                      "; ".join(top[(g.id, "partner")]),
                       grant_cluster_names(db, g.id) if not g.hidden else "", "; ".join(g.eligibility_warnings or []),
                       g.apply_url or g.source_url or "", srcs.get(g.source, g.source), g.last_checked])
     filters = ", ".join(f"{k}: {v}" for k, v in args.items() if v and k not in ("page", "mode"))
     rep = Report("Grants, Fellowships & Scholarships", "aurak-grants",
                  f"{total} grants · filters: {filters or 'open and forthcoming calls (default)'}")
     rep.table("Grants", ["Title", "Funder", "Type", "Scope", "Emirate / country", "Status", "Deadline", "Amount",
-                         "Top matched faculty (match score)", "Matched students", "Research clusters",
+                         "Top matched faculty (match score)", "Matched students",
+                         "Top external matches: partner universities (match score)", "Research clusters",
                          "Eligibility warning", "Apply / source link", "Source", "Last updated (UTC)"], table,
-              note="Matched people are the top three by match score. A match does not mean a person is available "
+              note="Matched people are the top three by match score: internal (AURAK faculty and students) and "
+                   "external (staff of partner universities). A match does not mean a person is available "
                    "or willing to collaborate. Research clusters are proposed by this project (AI-suggested).")
     return respond(rep, fmt)
 
@@ -146,6 +163,20 @@ def export_grant(gid: int, fmt: str, request: Request, db: Session = Depends(get
                 getattr(people.get(("student", m.person_id)), "major", ""),
                 getattr(people.get(("student", m.person_id)), "school", ""),
                 score(m.score), evidence_summary(m.evidence)] for m in stu])
+    unis = uni_names(db)
+    ext = [m for m in ms if m.person_type == "partner" and people.get(("partner", m.person_id)) is not None
+           and people[("partner", m.person_id)].partner_key in unis]
+    ms = [m for m in ms if m.person_type != "partner" or m in ext]
+    rep.table("External matches (partners)",
+              ["Rank", "Name", "Title", "Department", "University", "Country", "Email", "Match score", "Match",
+               "Why (evidence)"],
+              [[m.rank, people[("partner", m.person_id)].full_name, people[("partner", m.person_id)].title or "",
+                people[("partner", m.person_id)].department or "", unis[people[("partner", m.person_id)].partner_key].name,
+                unis[people[("partner", m.person_id)].partner_key].country or "",
+                people[("partner", m.person_id)].email or "", score(m.score), match_label(m.score),
+                evidence_summary(m.evidence)] for m in ext],
+              note="Staff of AURAK's partner universities, scored the same way as AURAK faculty. Public data only; "
+                   "availability or willingness to collaborate is unknown.")
     detail = []
     for m in ms:
         p = people.get((m.person_type, m.person_id))
@@ -346,4 +377,107 @@ def export_table(fmt: str, request: Request, table: str = "faculty", q: str = ""
     rows = list(db.scalars(query.order_by(inspect(model).primary_key[0]).limit(MAX_ROWS)))
     rep = Report(f"Database table: {table}", f"aurak-db-{table}", f"{len(rows)} rows" + (f" matching “{q}”" if q else ""))
     rep.table(table, cols, [[getattr(r, c) for c in cols] for r in rows])
+    return respond(rep, fmt)
+
+
+# ---------------------------------------------------------------- partner universities (external collaborators)
+@router.get("/partners.{fmt}")
+def export_partners(fmt: str, request: Request, db: Session = Depends(get_db)):
+    require(request, db)
+    from sqlalchemy import func
+    unis = sorted(uni_names(db).values(), key=lambda u: u.name)
+    photos = dict(db.execute(select(PartnerFaculty.partner_key, func.count()).where(PartnerFaculty.image_url.is_not(None))
+                             .group_by(PartnerFaculty.partner_key)).all())
+    rep = Report("AURAK Partner Universities", "aurak-partner-universities",
+                 f"{len(unis)} universities · {sum(u.faculty_count for u in unis):,} staff profiles")
+    rep.table("Partner universities", ["University", "Country", "Website", "Staff profiles", "Publications",
+                                       "With a profile photo", "Data checked", "Dashboard page"],
+              [[u.name, u.country or "", u.website or "", u.faculty_count, u.publication_count, photos.get(u.key, 0),
+                u.checked_date or "", f"/partners/{u.key}"] for u in unis],
+              note="Collected from public sources (university websites, ORCID, OpenAlex). Partner staff are the "
+                   "external matches shown next to AURAK's internal matches.")
+    return respond(rep, fmt)
+
+
+@router.get("/partners/people/{pid}.{fmt}")
+def export_partner_person(pid: str, fmt: str, request: Request, db: Session = Depends(get_db)):
+    require(request, db)
+    from app.services.matching import engine, partner_engine
+    from app.web.partners import profile_text
+    p = db.get(PartnerFaculty, pid)
+    unis = uni_names(db)
+    if p is None or not p.visible or p.partner_key not in unis:
+        raise HTTPException(404)
+    u = unis[p.partner_key]
+    pubs = list(db.scalars(select(PartnerPublication).where(PartnerPublication.faculty_id == pid)
+                           .order_by(PartnerPublication.year.desc(), PartnerPublication.id)))
+    projects = list(db.scalars(select(PartnerProject).where(PartnerProject.faculty_id == pid).order_by(PartnerProject.id)))
+    rep = Report(p.full_name, f"aurak-partner-{pid}", f"External collaborator profile · {u.name}")
+    rep.facts("Profile", [("University", f"{u.name}" + (f", {u.country}" if u.country else "")), ("Title", p.title),
+                          ("School", p.school), ("Department", p.department), ("Email", p.email),
+                          ("Official profile", p.profile_url), ("ORCID", p.orcid_url), ("Scopus", p.scopus_urls),
+                          ("Google Scholar", p.google_scholar_url), ("Biography", p.biography), ("Education", p.education),
+                          ("Collaboration", "Availability or willingness to collaborate is unknown (public data only).")])
+    rep.facts("Research", [("Research interests", p.research_interests), ("Keywords", p.research_keywords),
+                           ("OpenAlex topics", p.openalex_topics)])
+    rep.table("Publications", ["Year", "Title", "Venue", "Authors", "DOI", "Citations", "Link"],
+              [[x.year or "", x.title, x.venue or "", x.authors or "", x.doi or "",
+                "" if x.citation_count is None else x.citation_count, x.url or ""] for x in pubs])
+    rep.table("Past grants and projects", ["Type", "Title", "Funder", "Year", "Amount", "Source"],
+              [[x.kind.capitalize(), x.title, x.funder or "", x.year or "", x.amount_text or "", x.source_url or ""]
+               for x in projects])
+    similar = []
+    text = profile_text(p, pubs)
+    if text and engine.ready:
+        for (ptype, fid), s, _ in engine.score_text(db, text)[:12]:
+            f = db.get(Faculty, fid) if ptype == "faculty" else None
+            if f and f.visible:
+                similar.append([f.full_name, f.department or "", f.school or "", f.email or "", score(s)])
+            if len(similar) >= 5:
+                break
+    rep.table("Similar AURAK researchers", ["Name", "Department", "School", "Email", "Match score"], similar,
+              note="AURAK faculty whose research is closest to this profile.")
+    grants = []
+    if partner_engine.ready:
+        for gid, s, ev in partner_engine.grants_for_person(db, "partner", pid, limit=15):
+            g = db.get(Grant, gid)
+            if g and not g.hidden and g.status != "closed":
+                grants.append([g.title, g.funder or "", g.status.capitalize(), g.deadline, amount(g), score(s),
+                               evidence_summary(ev)])
+            if len(grants) >= 15:
+                break
+    rep.table("Matching grants", ["Grant", "Funder", "Status", "Deadline", "Amount", "Match score", "Why (evidence)"], grants)
+    return respond(rep, fmt)
+
+
+@router.get("/partners/{key}.{fmt}")
+def export_partner_university(key: str, fmt: str, request: Request, q: str = "", school: str = "",
+                              db: Session = Depends(get_db)):
+    require(request, db)
+    u = uni_names(db).get(key)
+    if u is None:
+        raise HTTPException(404)
+    from sqlalchemy import func
+    query = select(PartnerFaculty).where(PartnerFaculty.partner_key == key, PartnerFaculty.visible == true())
+    if school:
+        query = query.where(or_(PartnerFaculty.school == school, PartnerFaculty.department == school))
+    if q.strip():
+        like = f"%{q.strip()}%"
+        query = query.where(or_(PartnerFaculty.full_name.ilike(like), PartnerFaculty.department.ilike(like),
+                                PartnerFaculty.title.ilike(like), PartnerFaculty.school.ilike(like)))
+    staff = list(db.scalars(query.order_by(PartnerFaculty.full_name, PartnerFaculty.id).limit(MAX_ROWS)))
+    n_pubs = dict(db.execute(select(PartnerPublication.faculty_id, func.count())
+                             .join(PartnerFaculty, PartnerFaculty.id == PartnerPublication.faculty_id)
+                             .where(PartnerFaculty.partner_key == key).group_by(PartnerPublication.faculty_id)).all())
+    filters = ", ".join(f"{k}: {v}" for k, v in (("search", q.strip()), ("school", school)) if v)
+    rep = Report(u.name, f"aurak-partner-{key.lower()}",
+                 f"Partner university · {u.country or 'country not published'} · {len(staff)} staff"
+                 + (f" · {filters}" if filters else ""))
+    rep.table("Staff", ["Name", "Title", "Department", "School", "Email", "Research interests", "Keywords",
+                        "OpenAlex topics", "Publications", "Official profile", "ORCID"],
+              [[p.full_name, p.title or "", p.department or "", p.school or "", p.email or "", p.research_interests,
+                (p.research_keywords or [])[:15], p.openalex_topics, n_pubs.get(p.id, 0), p.profile_url or "",
+                p.orcid_url or ""] for p in staff],
+              note="Public data only. A blank field was not found in public sources. Availability or willingness "
+                   "to collaborate is unknown.")
     return respond(rep, fmt)

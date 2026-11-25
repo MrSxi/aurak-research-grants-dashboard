@@ -62,7 +62,7 @@
   </div>
 
   <div>
-    <div class="card export-card"><h3><i class="fas fa-file-alt"></i> Funding report</h3><p class="small muted" style="margin:0">A detailed report on this funding: key facts, eligibility, research clusters, and matched faculty and students with the evidence behind each match.</p>@await Html.PartialAsync("_ExportBar", new Args("/export/grants/" + M.grant.id, "", "Download"))</div>
+    <div class="card export-card"><h3><i class="fas fa-file-alt"></i> Funding report</h3><p class="small muted" style="margin:0">A detailed report on this funding: key facts, eligibility, research clusters, and internal (AURAK) and external (partner university) matches with the evidence behind each match.</p>@await Html.PartialAsync("_ExportBar", new Args("/export/grants/" + M.grant.id, "", "Download"))</div>
     @if (M.gclusters)
     {
     <div class="card" style="border-top:4px solid var(--secondary)">
@@ -76,7 +76,8 @@
       <p class="small muted" style="margin:0">Clusters are proposed by this project; AURAK has no official research clusters. Membership is AI-suggested.</p>
     </div>
     }
-    <div class="section-head" style="margin:22px 0 14px"><h2 style="font-size:1.8rem">Matched AURAK Faculty</h2><div class="rule"></div></div>
+    <div class="match-group internal"><span class="mg-tag">Internal</span><div><b>AURAK matches</b><span>Faculty and students at AURAK</span></div></div>
+
     @if (M.fac)
     {
       <p class="small muted">Faculty whose research matches this scope, from @M.schools.Count school(s). A match does not mean the person is available or willing to collaborate.</p>
@@ -89,5 +90,14 @@
       foreach (var m in M.stu) { @await Html.PartialAsync("_MatchCard", new Args(m, M.people.Get("student|" + m.person_id), "student")) }
     }
     else {<div class="note">No student with approved interests or publications matches this grant yet.</div>}
+    <div class="match-group external"><span class="mg-tag">External</span><div><b>Partner-university matches</b><span>The best matches across all of AURAK's partner universities</span></div></div>
+    <div class="section-head" style="margin:22px 0 14px"><h2 style="font-size:1.8rem">Matched Partner Faculty</h2><div class="rule"></div></div>
+    @if (M.ext)
+    {
+      int nu = (int)M.n_partner_unis.Num;
+      <p class="small muted">Staff of partner universities whose research matches this scope, from @nu @("universit" + (nu == 1 ? "y" : "ies")), scored the same way as AURAK faculty. A match does not mean the person is available or willing to collaborate.</p>
+      foreach (var m in M.ext) { @await Html.PartialAsync("_MatchCard", new Args(m, M.people.Get("partner|" + m.person_id), "partner", M.orgs.Get(m.person_id))) }
+    }
+    else {<div class="note">@(M.partners_ready ? "No partner-university staff member matches this grant closely enough, so no match is forced." : "External matches are still being computed. Reload this page in a few minutes.")</div>}
   </div>
 </div>

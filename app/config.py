@@ -64,7 +64,12 @@ MATCH_MIN = _float("MATCH_MIN", 0.33)            # below this nobody is shown as
 EVIDENCE_MIN = _float("EVIDENCE_MIN", 0.30)      # an item counts as evidence above this similarity
 MATCH_TOP_FACULTY = int(_env("MATCH_TOP_FACULTY", 10))
 MATCH_TOP_STUDENTS = int(_env("MATCH_TOP_STUDENTS", 5))
+MATCH_TOP_PARTNERS = int(_env("MATCH_TOP_PARTNERS", 10))  # external matches kept per grant
 NOTIFY_MIN_SCORE = _float("NOTIFY_MIN_SCORE", 0.40)
+
+# Partner universities (external matches): folder with the per-university datasets
+PARTNER_DATA_DIR = ROOT / _env("PARTNER_DATA_DIR", "ALL_INSTITUTIONS_DATA")
+PARTNER_PUBS_PER_PERSON = int(_env("PARTNER_PUBS_PER_PERSON", 20))  # most recent papers used as matching evidence
 NOTIFY_TOP_N = int(_env("NOTIFY_TOP_N", 5))
 
 # Chatbot

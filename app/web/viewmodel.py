@@ -75,9 +75,11 @@ def page_response(template: str, ctx: dict) -> JSONResponse:
     model["_globals"] = {
         "COMPONENTS": {k: v[0] for k, v in COMPONENTS.items()},
         "config": _config_dict(config),
-        "CLUSTER_IMAGES": images.CLUSTER_IMAGES,
-        "PAGE_IMAGES": images.PAGE_IMAGES,
-        "GRANT_POOL": images.GRANT_POOL,
+        "CLUSTER_IMAGES": images.CLUSTER_IMAGES.resolved(),
+        "PAGE_IMAGES": images.PAGE_IMAGES.resolved(),
+        "GRANT_POOL": [images.media(u) for u in images.GRANT_POOL],
+        "LOCAL_MEDIA": sorted(images.local_files()),
+        "LOGO": images.LOGO,
         "DISALLOWED_IMAGE_PATHS": sorted(images.DISALLOWED_PATHS),
     }
     return JSONResponse({"template": template, "model": model}, media_type=MEDIA_TYPE)

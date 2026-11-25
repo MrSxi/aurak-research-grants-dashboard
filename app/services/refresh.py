@@ -12,7 +12,7 @@ from app.connectors import CONNECTORS, all_sources
 from app.connectors.base import GRANT_FIELDS
 from app.db import SessionLocal
 from app.models import Grant, GrantSource, IngestionRun, Match, Notification
-from app.services.matching import engine
+from app.services.matching import engine, partner_engine
 from app.util import compute_status
 
 log = logging.getLogger("refresh")
@@ -115,7 +115,8 @@ def notify(db, grant_ids: list[int]):
     """Create in-app notifications for faculty (and approved students) who strongly match new grants."""
     n = 0
     for m in db.scalars(select(Match).where(Match.grant_id.in_(grant_ids), Match.rank <= NOTIFY_TOP_N,
-                                            Match.score >= NOTIFY_MIN_SCORE)):
+                                            Match.score >= NOTIFY_MIN_SCORE,
+                                            Match.person_type.in_(("faculty", "student")))):
         g = db.get(Grant, m.grant_id)
         if g.status == "closed" or g.hidden:
             continue
@@ -161,6 +162,14 @@ def refresh_all(trigger="scheduled", include_openalex=True, sources: list[str] |
         engine.rebuild(db)
         state["step"] = "computing matches"
         engine.match_grants(db)
+        state["step"] = "computing partner-university matches"
+        try:  # external matches never block the AURAK refresh
+            partner_engine.rebuild(db)
+            partner_engine.match_grants(db)
+        except Exception as e:
+            db.rollback()
+            summary["errors"].append(f"Partner matches: {e}")
+            log.warning("Partner matching failed: %s", e)
         state["step"] = "notifications"
         summary["notifications"] = notify(db, new_ids)
     except Exception:

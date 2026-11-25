@@ -1,0 +1,61 @@
+@{
+    var uni = M.uni; var q = M.q; int page = (int)M.page.Num; int pages = (int)M.pages.Num; var nPubs = (J)M.n_pubs;
+    ViewData["Title"] = uni.name + " · Partner Universities";
+}
+<div class="container page-head">
+  <div class="crumbs"><a href="/partners">Partner Universities</a> / @uni.name</div>
+  <h1>@uni.name</h1>
+  <div class="muted"><span class="badge dark">External partner</span> @uni.country.Or("Country not published")@if (uni.website) {<text> · <a href="@uni.website" target="_blank" rel="noopener">@(uni.website.ToString().Replace("https://", "").Replace("http://", ""))</a></text>}</div>
+  <div class="grid-4 partner-stats" style="margin-top:18px">
+    <div class="stat"><strong>@Comma0(uni.faculty_count)</strong><span>staff profiles</span></div>
+    <div class="stat"><strong>@Comma0(uni.publication_count)</strong><span>publications</span></div>
+    <div class="stat"><strong>@Comma0(M.with_photo)</strong><span>with a profile photo</span></div>
+    <div class="stat"><strong>@uni.checked_date.Or("n/a")</strong><span>data checked</span></div>
+  </div>
+</div>
+<div class="container" style="margin-top:20px">
+  <form method="get" class="btn-row" style="margin-bottom:12px">
+    <input type="search" name="q" value="@q" placeholder="Search by name, department or title" style="max-width:360px">
+    <select name="school" onchange="this.form.submit()" style="max-width:360px"><option value="">All schools and departments</option>@foreach (var s in M.schools) {<option @Sel(s == M.school)>@s</option>}</select>
+    <button class="btn ghost" type="submit">Search</button>
+    <span class="muted">@M.total staff</span>
+  </form>
+  @await Html.PartialAsync("_ExportBar", new Args("/export/partners/" + uni.key, (string)M.export_qs, "Export these staff with interests and publications"))
+  <p class="small muted">To find partner researchers by topic across every partner university, use the <a href="/researchers">Researchers</a> search or ask the research assistant.</p>
+  <div class="grid-3">
+    @foreach (var f in M.rows)
+    {
+      J topics = f.research_interests ? f.research_interests : (f.research_keywords ? f.research_keywords : f.openalex_topics.Or(J.Of(new List<J>())));
+      <a class="card person-card" href="/partners/people/@f.id">
+        @await Html.PartialAsync("_Avatar", new Args(f))
+        <div>
+          <h4 style="margin-bottom:4px">@f.full_name</h4>
+          <div class="small muted">@Truncate(f.title.Or(""), 80)</div>
+          <div class="small muted">@(f.department ? f.department : f.school.Or(""))</div>
+          <div class="small" style="margin-top:6px">@Truncate(Join(topics.Slice(0, 4), " · "), 150)</div>
+          @if (nPubs.Get(f.id)) { int n = (int)nPubs[f.id].Num; <div class="small muted" style="margin-top:4px">@n @("publication" + Plural(n))</div> }
+        </div>
+      </a>
+    }
+  </div>
+  @if (!M.rows) {<div class="note">No staff match this search.</div>}
+  @if (pages > 1)
+  {
+  <div class="pager">
+    @if (page > 1) {<a href="?@M.qs&page=@(page - 1)">&laquo; Prev</a><text> </text>}
+    @for (int p = Math.Max(1, page - 3); p <= Math.Min(pages, page + 3); p++)
+    {
+      if (p == page) {<span class="cur">@p</span>} else {<a href="?@M.qs&page=@p">@p</a>}<text> </text>
+    }
+    @if (page < pages) {<a href="?@M.qs&page=@(page + 1)">Next &raquo;</a>}
+  </div>
+  }
+  @if (M.sources)
+  {
+  <div class="card" style="margin-top:24px">
+    <h3>About this data</h3>
+    <p class="small">Collected from public sources only. A blank field means it was not found in public sources, not that it does not exist. Nobody was contacted, so availability or willingness to collaborate is unknown.</p>
+    <ul class="small">@foreach (var src in M.sources) {<li>@src[0]: <a href="@src[1]" target="_blank" rel="noopener">@Truncate(src[1], 90)</a></li>}</ul>
+  </div>
+  }
+</div>

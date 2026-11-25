@@ -17,8 +17,8 @@ from app import config
 from app.auth import AccessPending, LoginRequired, current_user
 from app.db import SessionLocal, init_db
 from app.services import refresh
-from app.services.matching import engine
-from app.web import admin, browse, chat, exports, me, public
+from app.services.matching import engine, partner_engine
+from app.web import admin, browse, chat, exports, me, partners, public
 from app.web.common import render
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -33,6 +33,10 @@ def _warm_index():
         engine.rebuild(db)
     except Exception:
         logging.getLogger("startup").exception("Could not build the match index")
+    try:  # partner universities (external matches); loads from the disk cache when the data is unchanged
+        partner_engine.rebuild(db)
+    except Exception:
+        logging.getLogger("startup").exception("Could not build the partner match index")
     finally:
         db.close()
 
@@ -64,7 +68,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="AURAK Research Grants Dashboard", lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, max_age=60 * 60 * 24 * 7)
 app.mount("/static", StaticFiles(directory=str(config.ROOT / "app" / "static")), name="static")
-for r in (public.router, exports.router, browse.router, me.router, admin.router, chat.router):
+for r in (public.router, exports.router, browse.router, partners.router, me.router, admin.router, chat.router):
     app.include_router(r)
 
 

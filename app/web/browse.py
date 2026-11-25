@@ -11,7 +11,7 @@ from app.db import get_db
 from app.models import Award, Faculty, Grant, GrantSource, Interest, Match, Project, Publication, Student
 from app.services.grants import STATUSES, TYPES, filter_grants, source_names
 from app.services import clusters as cluster_service
-from app.services.matching import engine
+from app.services.matching import engine, partner_engine
 from app.web.common import render
 
 router = APIRouter()
@@ -47,11 +47,21 @@ def grant_detail(gid: int, request: Request, db: Session = Depends(get_db)):
     people.update({("student", str(s.id)): s for s in db.scalars(select(Student).where(Student.id.in_(stu_ids)))})
     fac = [m for m in matches if m.person_type == "faculty"]
     stu = [m for m in matches if m.person_type == "student"]
+    # external matches: staff of partner universities, scored the same way
+    ext = [m for m in matches if m.person_type == "partner"]
+    from app.web.partners import org_label, partner_people, visible_unis
+    unis = visible_unis(db)
+    pp = partner_people(db, [m.person_id for m in ext])
+    ext = [m for m in ext if m.person_id in pp and pp[m.person_id].partner_key in unis]
+    people.update({("partner", pid): p for pid, p in pp.items()})
+    orgs = {pid: org_label(unis.get(p.partner_key)) for pid, p in pp.items()}
     # topic group: how many faculty across schools share this grant's area (from the cached matches)
     schools = Counter(people[("faculty", m.person_id)].school for m in fac if ("faculty", m.person_id) in people)
     src = db.get(GrantSource, g.source)
     return render(request, db, user, "grant_detail.html", active="/grants", grant=g, fac=fac, stu=stu, people=people,
-                  schools=schools, src=src, gclusters=cluster_service.for_grant(db, g.id) if not g.hidden else [])
+                  schools=schools, src=src, gclusters=cluster_service.for_grant(db, g.id) if not g.hidden else [],
+                  ext=ext, orgs=orgs, n_partner_unis=len({pp[m.person_id].partner_key for m in ext}),
+                  partners_ready=partner_engine.ready or bool(ext))
 
 
 @router.get("/researchers")
@@ -66,10 +76,19 @@ def researchers(request: Request, q: str = "", school: str = "", db: Session = D
                           .order_by(Interest.owner_id, Interest.text_norm)):
         interests.setdefault(i.owner_id, []).append(i.text)
     ranked = None
+    ext_ranked, ext_people, ext_orgs = [], {}, {}
     if q.strip():
         ranked = []
         for (ptype, pid), score, _ in engine.score_text(db, q)[:30]:
             ranked.append((ptype, pid, score))
+        # external: best matches across all partner universities
+        from app.web.partners import org_label, partner_people, visible_unis
+        hits = [(pid, score) for (_, pid), score, _ in partner_engine.score_text(db, q)[:15]]
+        ext_people = partner_people(db, [pid for pid, _ in hits])
+        unis = visible_unis(db)
+        ext_ranked = [(pid, score) for pid, score in hits if pid in ext_people
+                      and ext_people[pid].partner_key in unis][:10]
+        ext_orgs = {pid: org_label(unis.get(p.partner_key)) for pid, p in ext_people.items()}
     students = {str(s.id): s for s in db.scalars(select(Student))}
     schools = sorted({f.school for f in rows if f.school})
     # approved student research assistants get a public profile too (no email or student ID shown)
@@ -87,6 +106,7 @@ def researchers(request: Request, q: str = "", school: str = "", db: Session = D
     return render(request, db, user, "researchers.html", active="/researchers", rows=rows, interests=interests, q=q,
                   ranked=ranked, faculty={f.id: f for f in db.scalars(select(Faculty))}, students=students,
                   school=school, schools=schools, assistants=assistants, ra_interests=ra_interests,
+                  ext_ranked=ext_ranked, ext_people=ext_people, ext_orgs=ext_orgs,
                   export_qs=f"school={quote(school)}" if school else "")
 
 

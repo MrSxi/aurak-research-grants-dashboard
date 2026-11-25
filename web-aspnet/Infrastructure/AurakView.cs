@@ -35,6 +35,17 @@ public abstract class AurakView<TModel> : RazorPage<TModel>
         return !Page["_globals"]["DISALLOWED_IMAGE_PATHS"].Any(p => p.ToString() == path);
     }
 
+    /// <summary>media(url): the dashboard's own copy of an aurak.ac.ae image (app/static/aurak-media) when there is one.</summary>
+    public string Media(object? url)
+    {
+        var s = Jinja.Str(url);
+        if (string.IsNullOrEmpty(s) || s == "None") return s;
+        if (!Uri.TryCreate(s, UriKind.Absolute, out var u)) return s;
+        if (u.Host != "aurak.ac.ae" && !u.Host.EndsWith(".aurak.ac.ae")) return s;
+        var name = u.AbsolutePath[(u.AbsolutePath.LastIndexOf('/') + 1)..];
+        return Page["_globals"]["LOCAL_MEDIA"].Any(n => n.ToString() == name) ? "/static/aurak-media/" + name : s;
+    }
+
     /// <summary>Write already-safe markup without escaping.</summary>
     public IHtmlContent Raw(string html) => new HtmlString(html);
 }

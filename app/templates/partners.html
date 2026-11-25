@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "_macros.html" import export_bar %}
+{% block title %}Partner Universities · AURAK Research Grants{% endblock %}
+{% block content %}
+<section class="section intro" style="padding-bottom:20px">
+  <div class="container">
+    <h1>Partner Universities</h1>
+    <div class="lead">External collaborators from universities AURAK works with</div>
+    <p>Staff profiles, research interests and publications of AURAK's partner universities, collected from their public websites, ORCID and OpenAlex. Partner staff appear as <b>external matches</b> next to AURAK's own <b>internal matches</b> on every grant, in researcher searches and in the research assistant, scored the same way.</p>
+    {{ export_bar('/export/partners', '', 'Export the partner list') }}
+  </div>
+</section>
+<section class="section tight">
+  <div class="container">
+    <div class="grid-4 partner-stats">
+      <div class="stat"><strong>{{ totals.universities }}</strong><span>partner universities</span></div>
+      <div class="stat"><strong>{{ totals.countries }}</strong><span>countries</span></div>
+      <div class="stat"><strong>{{ '{:,.0f}'.format(totals.staff) }}</strong><span>staff profiles</span></div>
+      <div class="stat"><strong>{{ '{:,.0f}'.format(totals.publications) }}</strong><span>publications</span></div>
+    </div>
+    <div class="grid-3" style="margin-top:28px">
+      {% for u in unis %}
+        <a class="card uni-card" href="/partners/{{ u.key }}">
+          <div class="uni-head"><span class="uni-mark"><i class="fas fa-university"></i></span>
+            <div><h4 style="margin:0 0 2px">{{ u.name }}</h4><div class="small muted">{{ u.country or 'Country not published' }}</div></div></div>
+          <div class="uni-nums"><span><b>{{ '{:,.0f}'.format(u.faculty_count) }}</b> staff</span><span><b>{{ '{:,.0f}'.format(u.publication_count) }}</b> publications</span></div>
+          {% if areas.get(u.key) %}<div class="small">{{ areas[u.key]|join(' · ')|truncate(160) }}</div>{% endif %}
+        </a>
+      {% endfor %}
+    </div>
+    {% if not unis %}<div class="note">No partner university data has been imported yet.</div>{% endif %}
+  </div>
+</section>
+{% endblock %}

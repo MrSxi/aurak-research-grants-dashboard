@@ -13,7 +13,7 @@ from app.models import (Award, ChatLog, Faculty, Grant, GrantSource, IngestionRu
 from app.openalex import lookup_publication
 from app.services import refresh
 from app.services.grants import TYPES, filter_grants
-from app.services.matching import engine
+from app.services.matching import engine, partner_engine
 from app.util import compute_status, norm_text, parse_date
 from app.web.common import render, set_flash
 
@@ -256,6 +256,9 @@ async def grant_save(request: Request, db: Session = Depends(get_db)):
     with _match_lock:
         engine.rebuild(db)
         engine.match_grants(db, [g.id])
+        if partner_engine.ready:
+            partner_engine.rebuild_grants(db)
+            partner_engine.match_grants(db, [g.id])
     if is_new:
         refresh.notify(db, [g.id])
     set_flash(request, "Grant saved, matched and (if new) matching faculty were notified.")
@@ -270,6 +273,8 @@ def grant_hide(gid: int, request: Request, db: Session = Depends(get_db)):
     db.commit()
     with _match_lock:
         engine.rebuild(db)
+        if partner_engine.ready:
+            partner_engine.rebuild_grants(db)
     set_flash(request, f"Grant {'hidden from' if g.hidden else 'shown on'} the dashboard.")
     return RedirectResponse(request.headers.get("referer") or "/admin/grants", 303)
 

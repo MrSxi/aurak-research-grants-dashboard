@@ -40,6 +40,12 @@ Load the faculty dataset into a local database (about 10 to 15 minutes the first
 
 This imports the faculty records, links them to OpenAlex, runs every grant source, builds the embeddings and computes the matches. Running it again updates records instead of duplicating them.
 
+Load the partner-university datasets (also provided separately; put the folder in the project as `ALL_INSTITUTIONS_DATA`). The first run takes a while because it embeds about 150,000 evidence items:
+
+```powershell
+.venv-local\Scripts\python scripts\import_partners.py
+```
+
 To move the data into SQL Server (the database is created if it does not exist):
 
 ```powershell
@@ -101,6 +107,12 @@ The refresh runs every 6 hours (`REFRESH_HOURS`) and can be started from the adm
 
 `app/services/matching.py`. Each person is represented by evidence items: research interests, OpenAlex topics, keywords, publications (title and abstract) and past grants or projects, embedded locally with `all-MiniLM-L6-v2`. A grant is compared with every person's evidence, and the components are combined with configurable weights (`MATCH_WEIGHT_*` in `.env`) into a match score. Matches below `MATCH_MIN` are not shown. Faculty are listed before students, and every match lists the evidence behind it.
 
+## Partner universities (external matches)
+
+AURAK's partner universities are a separate section (`/partners`): each university has a page with its staff, and each staff member has a profile with research interests, keywords, OpenAlex topics, publications, past grants and projects, similar AURAK researchers and matching grants. The data comes from public university websites, ORCID and OpenAlex, one dataset per university (`app/partners.py` reads both dataset layouts used). Photos are kept only when they load and are not a shared placeholder; a missing photo is taken only from the person's own profile page when the image carries their surname (`app/partner_photos.py`, respecting robots.txt).
+
+Partner staff are matched by the same engine and weights as AURAK people, in a separate index (`PartnerEngine` in `app/services/matching.py`, cached in `data/partner_index.*`). Every grant page shows **internal matches** (AURAK faculty and students) and **external matches** (the best partner-university staff across all partners), the researcher search shows both, and every research assistant answer has an internal and an external section. Partner staff never receive AURAK notifications.
+
 ## Research clusters
 
 AURAK has no official research clusters, so the project proposes ten (`app/clusters.py`), drawn from the departments and interests in the dataset. Membership is computed from each person's evidence and labelled as AI-suggested throughout the interface.
@@ -121,7 +133,9 @@ app/                    Python backend
   config.py             settings (read from .env)
   models.py             database schema
   connectors/           grant sources (grants_gov, eu_ft, uae)
-  services/             matching, refresh, research assistant (chat, llm), clusters, exports
+  services/             matching (internal and partner engines), refresh, research assistant (chat, llm), clusters, exports
+  partners.py           partner-university dataset import
+  partner_photos.py     partner staff photo checks
   web/                  routes and page view-models
   templates/, static/   reference templates and the AURAK stylesheet
 web-aspnet/             ASP.NET Core frontend

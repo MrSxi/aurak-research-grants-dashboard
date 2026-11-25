@@ -1,13 +1,14 @@
 @inherits AurakView<Args>
-@{ var m = Model.A; var person = Model.B ?? J.None; string kind = Model.C; bool strong = m.score.Num >= Config["MATCH_STRONG"].Num; }
+@{ var m = Model.A; var person = Model.B ?? J.None; string kind = Model.C; var org = Model.D ?? J.None; bool strong = m.score.Num >= Config["MATCH_STRONG"].Num; }
 <div class="match">
   <div class="top">
     <div class="scorebox @(strong ? "" : "possible")"><div><strong>@Score(m.score)</strong><small>match score</small></div></div>
     <div class="who">
       @if (person)
       {
-        <a href="/@(kind == "faculty" ? "faculty" : "students")/@person.id">@person.full_name</a>
-        <div class="muted">@if (kind == "faculty") {<text>@person.title.Or("")@if (person.school) {<text> · @person.school</text>}</text>} else {<text>@("Student")@if (person.major) {<text> · @person.major</text>}@if (person.school) {<text> · @person.school</text>}</text>}</div>
+        <a href="/@(kind == "partner" ? "partners/people" : (kind == "faculty" ? "faculty" : "students"))/@person.id">@person.full_name</a>
+        <div class="muted">@if (kind == "partner") {<text>@Truncate(person.title.Or(""), 90)@if (person.department) {<text>@if (person.title) {<text> · </text>}@person.department</text>}</text>} else if (kind == "faculty") {<text>@person.title.Or("")@if (person.school) {<text> · @person.school</text>}</text>} else {<text>@("Student")@if (person.major) {<text> · @person.major</text>}@if (person.school) {<text> · @person.school</text>}</text>}</div>
+        @if (org) {<div class="org"><i class="fas fa-university"></i> @org</div>}
       }
       else {<b>@m.person_id</b>}
       <span class="badge @(strong ? "green" : "")">@MatchLabel(m.score, Config)</span>

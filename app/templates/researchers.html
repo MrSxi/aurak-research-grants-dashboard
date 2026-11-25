@@ -16,6 +16,7 @@
 </div>
 <div class="container">
   {% if ranked is not none %}
+    <div class="match-group internal"><span class="mg-tag">Internal</span><div><b>AURAK researchers</b><span>Faculty and students at AURAK</span></div></div>
     <p class="muted">Faculty first, then students. Match scores rank research similarity. They do not mean a person is available or willing to collaborate.</p>
     {% set fac = ranked|selectattr(0, 'equalto', 'faculty')|list %}
     {% set stu = ranked|selectattr(0, 'equalto', 'student')|list %}
@@ -33,6 +34,23 @@
       </div>
     {% else %}
       <div class="note">Nobody in the AURAK dataset works closely on this topic. Try broader words.</div>
+    {% endfor %}
+    <div class="match-group external"><span class="mg-tag">External</span><div><b>Partner-university researchers</b><span>The best matches across all of AURAK's partner universities</span></div></div>
+    {% for pid, score in ext_ranked %}
+      {% set p = ext_people.get(pid) %}
+      <div class="match">
+        <div class="top">
+          {{ avatar(p, 'sm') }}
+          <div class="scorebox {{ '' if score >= config.MATCH_STRONG else 'possible' }}"><div><strong>{{ score|score }}</strong><small>match score</small></div></div>
+          <div class="who"><a href="/partners/people/{{ pid }}">{{ p.full_name }}</a>
+            <div class="muted">{{ (p.title or 'Staff')|truncate(80) }}{% if p.department %} · {{ p.department }}{% endif %}</div>
+            <div class="org"><i class="fas fa-university"></i> {{ ext_orgs.get(pid) }}</div>
+            {% if p.research_interests or p.research_keywords %}<div class="small">{{ (p.research_interests or p.research_keywords)[:5]|join(' · ')|truncate(200) }}</div>{% endif %}
+          </div>
+        </div>
+      </div>
+    {% else %}
+      <div class="note">Nobody at the partner universities works closely on this topic.</div>
     {% endfor %}
   {% else %}
     <form method="get" class="btn-row" style="margin-bottom:18px">

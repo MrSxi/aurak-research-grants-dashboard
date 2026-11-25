@@ -259,6 +259,75 @@ class Request(Base):
     decided_by: Mapped[int | None] = mapped_column(Integer)
 
 
+# ---------------------------------------------------------------- partner universities (external matches)
+class PartnerUniversity(Base):
+    """A university AURAK partners with. Its staff are matched as external collaborators."""
+    __tablename__ = "partner_universities"
+    key: Mapped[str] = mapped_column(Unicode(20), primary_key=True)  # dataset code, e.g. BATH
+    name: Mapped[str] = mapped_column(Unicode(300))
+    country: Mapped[str | None] = mapped_column(Unicode(100))
+    website: Mapped[str | None] = mapped_column(Unicode(300))
+    source_note: Mapped[str | None] = mapped_column(UnicodeText)  # how the public data was collected
+    checked_date: Mapped[str | None] = mapped_column(Unicode(20))
+    faculty_count: Mapped[int] = mapped_column(Integer, default=0)
+    publication_count: Mapped[int] = mapped_column(Integer, default=0)
+    visible: Mapped[bool] = mapped_column(Boolean, default=True)
+    imported_at: Mapped[datetime] = mapped_column(DT, default=now)
+
+
+class PartnerFaculty(Base):
+    __tablename__ = "partner_faculty"
+    id: Mapped[str] = mapped_column(Unicode(30), primary_key=True)  # BATH_FAC_0001 from the dataset
+    partner_key: Mapped[str] = mapped_column(ForeignKey("partner_universities.key"), index=True)
+    full_name: Mapped[str] = mapped_column(Unicode(200), index=True)
+    title: Mapped[str | None] = mapped_column(Unicode(500))
+    school: Mapped[str | None] = mapped_column(Unicode(300))
+    department: Mapped[str | None] = mapped_column(Unicode(300))
+    email: Mapped[str | None] = mapped_column(Unicode(200))
+    profile_url: Mapped[str | None] = mapped_column(Unicode(800))
+    image_url: Mapped[str | None] = mapped_column(Unicode(800))
+    biography: Mapped[str | None] = mapped_column(UnicodeText)
+    education: Mapped[str | None] = mapped_column(UnicodeText)
+    research_interests: Mapped[list] = mapped_column(JSON, default=list)
+    research_keywords: Mapped[list] = mapped_column(JSON, default=list)
+    openalex_topics: Mapped[list] = mapped_column(JSON, default=list)
+    orcid_url: Mapped[str | None] = mapped_column(Unicode(300))
+    scopus_urls: Mapped[list] = mapped_column(JSON, default=list)
+    google_scholar_url: Mapped[str | None] = mapped_column(Unicode(500))
+    openalex_id: Mapped[str | None] = mapped_column(Unicode(100))
+    source_url: Mapped[str | None] = mapped_column(Unicode(800))
+    visible: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class PartnerPublication(Base):
+    __tablename__ = "partner_publications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dataset_id: Mapped[str] = mapped_column(Unicode(40), index=True)
+    faculty_id: Mapped[str] = mapped_column(Unicode(30), index=True)
+    title: Mapped[str] = mapped_column(UnicodeText)
+    venue: Mapped[str | None] = mapped_column(Unicode(500))
+    year: Mapped[int | None] = mapped_column(Integer)
+    authors: Mapped[str | None] = mapped_column(UnicodeText)
+    abstract: Mapped[str | None] = mapped_column(UnicodeText)
+    doi: Mapped[str | None] = mapped_column(Unicode(200))
+    url: Mapped[str | None] = mapped_column(Unicode(2000))
+    citation_count: Mapped[int | None] = mapped_column(Integer)
+
+
+class PartnerProject(Base):
+    """Past grants and research projects of partner staff (evidence for matching, like AURAK awards/projects)."""
+    __tablename__ = "partner_projects"
+    id: Mapped[str] = mapped_column(Unicode(40), primary_key=True)
+    faculty_id: Mapped[str] = mapped_column(Unicode(30), index=True)
+    kind: Mapped[str] = mapped_column(Unicode(10))  # grant / project
+    title: Mapped[str] = mapped_column(UnicodeText)
+    funder: Mapped[str | None] = mapped_column(Unicode(300))
+    amount_text: Mapped[str | None] = mapped_column(Unicode(100))
+    year: Mapped[str | None] = mapped_column(Unicode(20))
+    description: Mapped[str | None] = mapped_column(UnicodeText)
+    source_url: Mapped[str | None] = mapped_column(Unicode(800))
+
+
 class ChatLog(Base):
     __tablename__ = "chat_logs"
     id: Mapped[int] = mapped_column(primary_key=True)

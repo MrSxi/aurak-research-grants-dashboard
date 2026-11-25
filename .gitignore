@@ -30,3 +30,12 @@ Meeting Notes*
 software engineering*.pdf
 *.ogg
 Research Software Competition Project/
+
+# Partner-university datasets (provided separately, like the AURAK dataset)
+ALL_INSTITUTIONS_DATA/
+partner_data_backup/
+
+# Local copies of aurak.ac.ae images (faculty photos are personal data): keep only the note and the list
+app/static/aurak-media/*
+!app/static/aurak-media/README.txt
+!app/static/aurak-media/files-needed.csv

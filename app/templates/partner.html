@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, export_bar %}
+{% block title %}{{ uni.name }} · Partner Universities{% endblock %}
+{% block content %}
+<div class="container page-head">
+  <div class="crumbs"><a href="/partners">Partner Universities</a> / {{ uni.name }}</div>
+  <h1>{{ uni.name }}</h1>
+  <div class="muted"><span class="badge dark">External partner</span> {{ uni.country or 'Country not published' }}{% if uni.website %} · <a href="{{ uni.website }}" target="_blank" rel="noopener">{{ uni.website.replace('https://', '').replace('http://', '') }}</a>{% endif %}</div>
+  <div class="grid-4 partner-stats" style="margin-top:18px">
+    <div class="stat"><strong>{{ '{:,.0f}'.format(uni.faculty_count) }}</strong><span>staff profiles</span></div>
+    <div class="stat"><strong>{{ '{:,.0f}'.format(uni.publication_count) }}</strong><span>publications</span></div>
+    <div class="stat"><strong>{{ '{:,.0f}'.format(with_photo) }}</strong><span>with a profile photo</span></div>
+    <div class="stat"><strong>{{ uni.checked_date or 'n/a' }}</strong><span>data checked</span></div>
+  </div>
+</div>
+<div class="container" style="margin-top:20px">
+  <form method="get" class="btn-row" style="margin-bottom:12px">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search by name, department or title" style="max-width:360px">
+    <select name="school" onchange="this.form.submit()" style="max-width:360px"><option value="">All schools and departments</option>{% for s in schools %}<option {{ 'selected' if s == school }}>{{ s }}</option>{% endfor %}</select>
+    <button class="btn ghost" type="submit">Search</button>
+    <span class="muted">{{ total }} staff</span>
+  </form>
+  {{ export_bar('/export/partners/' ~ uni.key, export_qs, 'Export these staff with interests and publications') }}
+  <p class="small muted">To find partner researchers by topic across every partner university, use the <a href="/researchers">Researchers</a> search or ask the research assistant.</p>
+  <div class="grid-3">
+    {% for f in rows %}
+      <a class="card person-card" href="/partners/people/{{ f.id }}">
+        {{ avatar(f) }}
+        <div>
+          <h4 style="margin-bottom:4px">{{ f.full_name }}</h4>
+          <div class="small muted">{{ (f.title or '')|truncate(80) }}</div>
+          <div class="small muted">{{ f.department or f.school or '' }}</div>
+          <div class="small" style="margin-top:6px">{{ (f.research_interests or f.research_keywords or f.openalex_topics or [])[:4]|join(' · ')|truncate(150) }}</div>
+          {% if n_pubs.get(f.id) %}<div class="small muted" style="margin-top:4px">{{ n_pubs[f.id] }} publication{{ '' if n_pubs[f.id] == 1 else 's' }}</div>{% endif %}
+        </div>
+      </a>
+    {% endfor %}
+  </div>
+  {% if not rows %}<div class="note">No staff match this search.</div>{% endif %}
+  {% if pages > 1 %}
+  <div class="pager">
+    {% if page > 1 %}<a href="?{{ qs }}&page={{ page - 1 }}">&laquo; Prev</a>{% endif %}
+    {% for p in range([1, page - 3]|max, [pages, page + 3]|min + 1) %}
+      {% if p == page %}<span class="cur">{{ p }}</span>{% else %}<a href="?{{ qs }}&page={{ p }}">{{ p }}</a>{% endif %}
+    {% endfor %}
+    {% if page < pages %}<a href="?{{ qs }}&page={{ page + 1 }}">Next &raquo;</a>{% endif %}
+  </div>
+  {% endif %}
+  {% if sources %}
+  <div class="card" style="margin-top:24px">
+    <h3>About this data</h3>
+    <p class="small">Collected from public sources only. A blank field means it was not found in public sources, not that it does not exist. Nobody was contacted, so availability or willingness to collaborate is unknown.</p>
+    <ul class="small">{% for name, url in sources %}<li>{{ name }}: <a href="{{ url }}" target="_blank" rel="noopener">{{ url|truncate(90) }}</a></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

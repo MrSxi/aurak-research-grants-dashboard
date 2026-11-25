@@ -3,13 +3,14 @@
 {% block content %}
 <div class="container page-head">
   <div class="section-head"><h2>Research Assistant</h2><div class="rule"></div></div>
-  <p class="muted">Ask about grants, who at AURAK works near your area, how to form a team for a grant, or general research questions. Answers use records retrieved from the AURAK database (retrieval-augmented generation) with {{ model_desc }}. Names, deadlines, amounts and links come only from those records.</p>
+  <p class="muted">Ask about grants, who works near your area at AURAK (internal matches) and at AURAK's partner universities (external matches), how to form a team for a grant, or general research questions. Answers use records retrieved from the AURAK database (retrieval-augmented generation) with {{ model_desc }}. Names, deadlines, amounts and links come only from those records.</p>
   {% if not available %}<div class="warn"><i class="fas fa-exclamation-triangle"></i>{{ unavailable }} The rest of the dashboard works normally, and you will still see the records the assistant would use.</div>{% endif %}
   {% if ctx_grant %}<div class="note">Asking about: <a href="/grants/{{ ctx_grant.id }}"><b>{{ ctx_grant.title }}</b></a></div>{% endif %}
 </div>
 <div class="container">
   <div class="prompts">
     {% if ctx_grant %}<button type="button">Who at AURAK could apply for this grant and why?</button><button type="button">Summarise the eligibility and deadline of this grant.</button>{% endif %}
+    <button type="button">Who can I work with on machine learning?</button>
     <button type="button">Which open grants fit machine learning research?</button>
     <button type="button">Who works near sustainability and renewable energy?</button>
     <button type="button">Form a team for a health and AI grant.</button>
@@ -17,7 +18,7 @@
   </div>
   <div class="chat-box">
     <div class="chat-log" id="log">
-      <div class="msg">Hello {{ user.name }}. I can help you find grants and AURAK collaborators. What are you working on?</div>
+      <div class="msg">Hello {{ user.name }}. I can help you find grants and collaborators at AURAK and its partner universities. What are you working on?</div>
     </div>
     <form class="chat-form" id="chat-form">
       <input type="text" id="question" placeholder="Type your question…" autocomplete="off" required>

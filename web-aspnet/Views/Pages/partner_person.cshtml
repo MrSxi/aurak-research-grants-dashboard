@@ -1,0 +1,117 @@
+@{
+    var person = M.person; var uni = M.uni; var pubs = (J)M.pubs; var projects = (J)M.projects;
+    ViewData["Title"] = person.full_name + " · " + uni.name;
+}
+<div class="container page-head">
+  <div class="crumbs"><a href="/partners">Partner Universities</a> / <a href="/partners/@uni.key">@uni.name</a></div>
+  <div class="person-head">
+    @await Html.PartialAsync("_Avatar", new Args(person, "lg"))
+    <div>
+      <h1>@person.full_name</h1>
+      <div class="lead head" style="font-size:1.2rem">@person.title.Or("")</div>
+      <div class="muted">@person.department.Or("")@if (person.school) {<text>@if (person.department) {<text> · </text>}@person.school</text>}</div>
+      <div style="margin-top:6px"><span class="badge dark">External · partner university</span> <a href="/partners/@uni.key"><b>@uni.name</b></a>@if (uni.country) {<text> <span class="muted">· @uni.country</span></text>}</div>
+    </div>
+  </div>
+  <div style="margin-top:14px">@await Html.PartialAsync("_ExportBar", new Args("/export/partners/people/" + person.id, "", "Download profile report"))</div>
+</div>
+
+<div class="container layout-main" style="margin-top:20px">
+  <div>
+    <div class="card">
+      <h3>Profile</h3>
+      <dl class="facts">
+        <dt>University</dt><dd>@uni.name@if (uni.country) {<text>, @uni.country</text>}</dd>
+        <dt>Email</dt><dd>@Missing(person.email)</dd>
+        <dt>Biography</dt><dd>@Missing(person.biography)</dd>
+        <dt>Education</dt><dd>@Missing(person.education)</dd>
+        <dt>Links</dt><dd>
+          @if (person.profile_url) {<a href="@person.profile_url" target="_blank" rel="noopener">Official profile</a><text> · </text>}
+          @if (person.google_scholar_url) {<a href="@person.google_scholar_url" target="_blank" rel="noopener">Google Scholar</a><text> · </text>}
+          @{ var scopus = ((J)person.scopus_urls.Or(J.Of(new List<J>()))).ToList(); }
+          @for (int i = 0; i < scopus.Count; i++) {<a href="@scopus[i]" target="_blank" rel="noopener">@("Scopus" + (scopus.Count > 1 ? " " + (i + 1) : ""))</a><text> · </text>}
+          @if (person.orcid_url) {<a href="@person.orcid_url" target="_blank" rel="noopener">ORCID</a><text> · </text>}
+          @if (person.openalex_id) { string oa = person.openalex_id.ToString(); <a href="@(oa.StartsWith("http") ? oa : "https://openalex.org/" + oa)" target="_blank" rel="noopener">OpenAlex</a> } else {<span class="missing">No OpenAlex profile linked</span>}
+        </dd>
+      </dl>
+      <p class="small muted" style="margin:8px 0 0">From public sources. Availability or willingness to collaborate is unknown: nobody was contacted.</p>
+    </div>
+
+    <div class="card">
+      <h3>Research interests</h3>
+      @if (person.research_interests) {<div class="chips">@foreach (var t in person.research_interests) {<span class="chip approved">@Truncate(t, 120)</span>}</div>}
+      else {<p class="missing">No research interests published.</p>}
+      @if (person.research_keywords)
+      {
+        <h4 style="margin-top:14px">Keywords</h4>
+        <div class="chips">@foreach (var t in ((J)person.research_keywords).Slice(0, 25)) {<span class="chip">@Truncate(t, 80)</span>}</div>
+      }
+      @if (person.openalex_topics)
+      {
+        <h4 style="margin-top:14px">OpenAlex research topics</h4>
+        <div class="chips">@foreach (var t in person.openalex_topics) {<span class="chip">@t</span>}</div>
+      }
+    </div>
+
+    <div class="card">
+      <h3>Publications <span class="muted small">(@pubs.Count)</span></h3>
+      @if (pubs.Truthy)
+      {
+      <div class="table-wrap"><table class="data">
+        <tr><th>Year</th><th>Title</th><th>Venue</th><th>Citations</th></tr>
+        @foreach (dynamic p in pubs.Slice(0, 60))
+        {
+        <tr><td>@p.year.Or("")</td>
+            <td>@if (p.url) {<a href="@p.url" target="_blank" rel="noopener">@p.title</a>} else {<text>@p.title</text>}@if (p.doi) {<div class="small muted">DOI @p.doi</div>}</td>
+            <td class="small">@p.venue.Or("")</td><td class="small">@(p.citation_count.IsNone ? "" : p.citation_count.ToString())</td></tr>
+        }
+      </table></div>
+      @if (pubs.Count > 60) {<p class="small muted">Showing the 60 most recent of @pubs.Count.</p>}
+      }
+      else {<p class="missing">No publications found in public sources.</p>}
+    </div>
+
+    <div class="card">
+      <h3>Past grants &amp; projects</h3>
+      @foreach (dynamic a in projects.Slice(0, 30)) {<p style="margin:0 0 10px">@if (a.kind == "project") {<b>Project:</b><text> @a.title</text>} else {<b>@a.title</b>}<br><span class="small">@a.funder.Or("")@if (a.year) {<text>@if (a.funder) {<text> · </text>}@a.year</text>}@if (a.amount_text) {<text> · @a.amount_text</text>}@if (a.source_url) {<text> · <a href="@a.source_url" target="_blank" rel="noopener">source</a></text>}</span></p>}
+      @if (projects.Count > 30) {<p class="small muted">Showing 30 of @projects.Count.</p>}
+      @if (!projects.Truthy) {<p class="missing">No past grants or projects recorded in public sources.</p>}
+    </div>
+  </div>
+
+  <div>
+    <div class="section-head" style="margin-bottom:14px"><h2 style="font-size:1.8rem">Similar AURAK Researchers</h2><div class="rule"></div></div>
+    <p class="small muted">AURAK faculty whose research is closest to this profile: possible collaboration partners.</p>
+    @if (M.similar)
+    {
+      foreach (var row in M.similar)
+      {
+        var f = row[0]; var score = row[1];
+      <a class="card person-card" href="/faculty/@f.id" style="margin-bottom:12px">
+        @await Html.PartialAsync("_Avatar", new Args(f, "sm"))
+        <div><b>@f.full_name</b> <span class="badge green">match score @Score(score)</span>
+          <div class="small muted">@f.department.Or("")@if (f.school) {<text> · @f.school</text>}</div></div>
+      </a>
+      }
+    }
+    else {<div class="note">No AURAK researcher's work is close enough to this profile.</div>}
+
+    <div class="section-head" style="margin:28px 0 14px"><h2 style="font-size:1.8rem">Matching Grants</h2><div class="rule"></div></div>
+    <p class="small muted">Open and upcoming calls ranked by match score against this profile's evidence.</p>
+    @if (M.matched)
+    {
+      foreach (var row in M.matched)
+      {
+        var g = row[0]; var score = row[1]; var ev = row[2];
+      <a class="grant-card" href="/grants/@g.id">
+        <div>@await Html.PartialAsync("_StatusBadge", new Args(g)) <span class="badge @(g.scope == "UAE" ? "gold" : "dark")">@g.scope</span> <span class="badge green">match score @Score(score)</span></div>
+        <h3 style="font-size:1.1rem">@g.title</h3>
+        <div class="facts"><span><i class="fas fa-landmark"></i> @g.funder.Or("Funder not published")</span><span><i class="far fa-calendar-alt"></i> @await Html.PartialAsync("_Deadline", new Args(g))</span></div>
+        @{ var why = new List<string>(); foreach (var k in new[] { "interests", "publications", "topics", "keywords", "past_grants" }) { var e = ev.Get(k); if (e.Truthy && e["items"].Truthy) why.Add(e["items"][0]["label"].ToString()); } }
+        @if (why.Count > 0) {<div class="snippet small">Evidence: @Truncate(string.Join(" · ", why.Take(3)), 220)</div>}
+      </a>
+      }
+    }
+    else {<div class="note">@(M.index_ready ? "No open grant matches this profile strongly enough." : "The partner match index is still loading. Reload this page in a minute.")</div>}
+  </div>
+</div>
