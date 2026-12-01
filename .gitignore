@@ -39,3 +39,8 @@ partner_data_backup/
 app/static/aurak-media/*
 !app/static/aurak-media/README.txt
 !app/static/aurak-media/files-needed.csv
+# extracted automatically by scripts/import_partners.py
+datasets/partners/extracted/
+# Public datasets shipped with the project (AURAK faculty and partner-university staff)
+!datasets/*.zip
+!datasets/partners/*.zip

@@ -32,18 +32,18 @@ python -m venv .venv-local
 copy .env.example .env
 ```
 
-Load the faculty dataset into a local database (about 10 to 15 minutes the first time). The dataset ZIP is provided separately and is not stored in this repository:
+Load the faculty dataset into a local database (about 10 to 15 minutes the first time). The datasets are in the `datasets` folder (public information about AURAK faculty and the staff of AURAK's partner universities):
 
 ```powershell
-.venv-local\Scripts\python scripts\import_data.py --zip AURAK_combined_enriched_2026-10-14.zip
+.venv-local\Scripts\python scripts\import_data.py --zip datasets\AURAK_combined_enriched_2026-10-14.zip
 ```
 
 This imports the faculty records, links them to OpenAlex, runs every grant source, builds the embeddings and computes the matches. Running it again updates records instead of duplicating them.
 
-Load the partner-university datasets (also provided separately; put the folder in the project as `ALL_INSTITUTIONS_DATA`). The first run takes a while because it embeds about 150,000 evidence items:
+Load the partner-university datasets (one zip per university in `datasets/partners`, extracted automatically on the first run). The first run takes a while because it embeds about 150,000 evidence items:
 
 ```powershell
-.venv-local\Scripts\python scripts\import_partners.py
+.venv-local\Scripts\python scripts\import_partners.py --folder datasets\partners
 ```
 
 To move the data into SQL Server (the database is created if it does not exist):
